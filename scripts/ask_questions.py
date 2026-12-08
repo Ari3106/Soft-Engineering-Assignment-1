@@ -5,6 +5,10 @@ import re
 from pathlib import Path
 
 from pyswip import Prolog
+from nlp_tools import (
+    analyze_question,
+    correction_note
+)
 
 
 # ============================================================
@@ -705,213 +709,276 @@ def answer_question(
 
 
     # --------------------------------------------------------
-    # Who teaches COSC 369?
+    # USE THE NEW NLP / FUZZY MATCHING LAYER
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"who teaches\s+(.+)",
-        question,
-        re.IGNORECASE
+    request = analyze_question(
+        prolog,
+        question
     )
 
-    if match:
 
-        course = match.group(1).strip()
+    prefix = correction_note(
+        request
+    )
 
-        return who_teaches(
+
+    # --------------------------------------------------------
+    # OUTSIDE OF THE SYLLABUS DOMAIN
+    # --------------------------------------------------------
+
+    if not request[
+        "in_scope"
+    ]:
+
+        return (
+            "I cannot answer that question because "
+            "it is outside the syllabus knowledge base. "
+            "I can only answer questions about course "
+            "syllabi, professors, office hours, schedules, "
+            "prerequisites, course policies, grades, "
+            "and course events."
+        )
+
+
+    # --------------------------------------------------------
+    # A PROFESSOR OR COURSE WAS RECOGNIZED,
+    # BUT THE USER ASKED FOR UNSUPPORTED INFORMATION.
+    #
+    # Example:
+    #
+    # What car does Tankeh drive?
+    # --------------------------------------------------------
+
+    if (
+        request["reason"]
+        ==
+        "known_entity_unsupported"
+    ):
+
+        return (
+            prefix
+            +
+            "I recognize the professor or course "
+            "you mentioned, but the information you "
+            "asked for is not available in the syllabus "
+            "knowledge base. I can only answer questions "
+            "using the available syllabus, faculty, "
+            "schedule, and office-hour information."
+        )
+
+
+    intent = request[
+        "intent"
+    ]
+
+
+    professor = request[
+        "professor"
+    ]
+
+
+    course = request[
+        "course"
+    ]
+
+
+    day = request[
+        "day"
+    ]
+
+
+    policy = request[
+        "policy"
+    ]
+
+
+    event = request[
+        "event"
+    ]
+
+
+    answer = None
+
+
+    # --------------------------------------------------------
+    # WHO TEACHES A COURSE?
+    # --------------------------------------------------------
+
+    if (
+        intent == "who_teaches"
+        and
+        course
+    ):
+
+        answer = who_teaches(
             prolog,
             course
         )
 
 
     # --------------------------------------------------------
-    # What classes does NAME teach?
-    # What courses does NAME teach?
+    # WHAT COURSES DOES A PROFESSOR TEACH?
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"what (?:classes|courses) does\s+(.+?)\s+teach",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "professor_courses"
+        and
+        professor
+    ):
 
-    if match:
-
-        professor = clean_name(
-            match.group(1)
-        )
-
-        return professor_courses(
+        answer = professor_courses(
             prolog,
             professor
         )
 
 
     # --------------------------------------------------------
-    # When are NAME's office hours?
+    # PROFESSOR OFFICE HOURS
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"when are\s+(.+?)\s+office hours",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "office_hours"
+        and
+        professor
+    ):
 
-    if match:
-
-        professor = clean_name(
-            match.group(1)
-        )
-
-        return professor_office_hours(
+        answer = professor_office_hours(
             prolog,
             professor
         )
 
 
     # --------------------------------------------------------
-    # Which office hours are on Wednesday?
+    # OFFICE HOURS ON A DAY
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"which office hours are on\s+"
-        r"(monday|tuesday|wednesday|thursday|friday)",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "office_hours_day"
+        and
+        day
+    ):
 
-    if match:
-
-        day = match.group(1)
-
-        return office_hours_on_day(
+        answer = office_hours_on_day(
             prolog,
             day
         )
 
 
     # --------------------------------------------------------
-    # Where is NAME's office?
+    # PROFESSOR OFFICE
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"where is\s+(.+?)\s+office",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "professor_office"
+        and
+        professor
+    ):
 
-    if match:
-
-        professor = clean_name(
-            match.group(1)
-        )
-
-        return professor_office(
+        answer = professor_office(
             prolog,
             professor
         )
 
 
     # --------------------------------------------------------
-    # What department is NAME in?
+    # PROFESSOR DEPARTMENT
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"what department is\s+(.+?)\s+in",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "professor_department"
+        and
+        professor
+    ):
 
-    if match:
-
-        professor = clean_name(
-            match.group(1)
-        )
-
-        return professor_department(
+        answer = professor_department(
             prolog,
             professor
         )
 
 
     # --------------------------------------------------------
-    # What is the email for NAME?
+    # PROFESSOR EMAIL
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"what is the email for\s+(.+)",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "professor_email"
+        and
+        professor
+    ):
 
-    if match:
-
-        professor = clean_name(
-            match.group(1)
-        )
-
-        return professor_email(
+        answer = professor_email(
             prolog,
             professor
         )
 
 
     # --------------------------------------------------------
-    # What are the prerequisites for COSC 369?
+    # COURSE PREREQUISITES
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"what are the prerequisites for\s+(.+)",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "prerequisites"
+        and
+        course
+    ):
 
-    if match:
-
-        course = match.group(1).strip()
-
-        return course_prerequisites(
+        answer = course_prerequisites(
             prolog,
             course
         )
 
 
     # --------------------------------------------------------
-    # What is the course description for COSC 369?
+    # COURSE DESCRIPTION
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"what is the course description for\s+(.+)",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "description"
+        and
+        course
+    ):
 
-    if match:
-
-        course = match.group(1).strip()
-
-        return syllabus_description(
+        answer = syllabus_description(
             prolog,
             course
         )
 
 
     # --------------------------------------------------------
-    # What is the attendance policy for COSC 369?
+    # GRADING QUESTIONS
+    #
+    # Example:
+    #
+    # How much is the final worth?
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"what is the\s+(.+?)\s+policy for\s+(.+)",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "grading"
+        and
+        course
+    ):
 
-    if match:
+        answer = syllabus_policy(
+            prolog,
+            course,
+            "grading"
+        )
 
-        policy = match.group(1).strip()
-        course = match.group(2).strip()
 
-        return syllabus_policy(
+    # --------------------------------------------------------
+    # OTHER COURSE POLICIES
+    # --------------------------------------------------------
+
+    elif (
+        intent == "policy"
+        and
+        course
+        and
+        policy
+    ):
+
+        answer = syllabus_policy(
             prolog,
             course,
             policy
@@ -919,21 +986,22 @@ def answer_question(
 
 
     # --------------------------------------------------------
-    # When is the midterm for COSC 369?
+    # COURSE EVENT
+    #
+    # Example:
+    #
+    # When is the midterm?
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"when is the\s+(.+?)\s+for\s+(.+)",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "course_event"
+        and
+        course
+        and
+        event
+    ):
 
-    if match:
-
-        event = match.group(1).strip()
-        course = match.group(2).strip()
-
-        return syllabus_event(
+        answer = syllabus_event(
             prolog,
             course,
             event
@@ -941,30 +1009,43 @@ def answer_question(
 
 
     # --------------------------------------------------------
-    # When does COSC 369 meet?
+    # COURSE MEETING TIMES
     # --------------------------------------------------------
 
-    match = re.fullmatch(
-        r"when does\s+(.+?)\s+meet",
-        question,
-        re.IGNORECASE
-    )
+    elif (
+        intent == "course_meeting"
+        and
+        course
+    ):
 
-    if match:
-
-        course = match.group(1).strip()
-
-        return course_meetings(
+        answer = course_meetings(
             prolog,
             course
         )
 
 
-    return (
-        "I do not recognize that question yet. "
-        "Type help to see example questions."
-    )
+    # --------------------------------------------------------
+    # QUESTION IS SYLLABUS-RELATED,
+    # BUT WE CANNOT FIND THE REQUESTED DETAIL.
+    # --------------------------------------------------------
 
+    if answer is None:
+
+        return (
+            prefix
+            +
+            "That question appears to be related "
+            "to the course or syllabus, but I could "
+            "not find enough information in the "
+            "available knowledge base to answer it."
+        )
+
+
+    return (
+        prefix
+        +
+        answer
+    )
 
 # ============================================================
 # HELP MENU
