@@ -1,180 +1,194 @@
-# Faculty Teaching & Office-Hours Scheduler
 
-COSC 369 – Software Engineering I, Project 1
+# Faculty Scheduling, Prolog Knowledge System, and Syllabus GPT
 
-A C program that reads a class-schedule file and a faculty-information file
-and automatically generates each instructor's teaching schedule and a
-conflict-free weekly office-hours schedule, in the style of the sample
-office-hours table from the project handout. The final deliverable is an
-**Excel workbook** (`output/faculty_schedule.xlsx`), one sheet per
-instructor, produced by a Python helper the Makefile runs after the C
-program.
-
-Every push to GitLab runs a CI/CD pipeline (`.gitlab-ci.yml`) that builds
-the program, generates the workbook, and runs the Prolog demo — see
-[Continuous Integration (GitLab CI/CD)](#continuous-integration-gitlab-cicd).
-
-## Project layout
-
-```
-include/            Public headers for each module
-  course.h            Course struct, day/time parsing & formatting helpers
-  faculty.h           Faculty struct, faculty lookup helper
-  parser.h            Input-file readers
-  scheduler.h          Office-hour generation + report writers
-
-src/                 Module implementations
-  course.c, faculty.c, parser.c, scheduler.c   -> built into the static library
-  main.c                                       -> the program entry point (not in the library)
-
-data/                Sample input files
-  class_schedule.txt   Syllabus / class-schedule input file
-  faculty_info.txt     Faculty / office-hours-policy input file
-
-scripts/
-  csv_to_excel.py      Converts the generated CSVs into the Excel workbook
-
-lib/, build/, bin/, output/   Created by `make` — not checked in
-```
-
-## Building
-
-```
-pip install openpyxl   # one-time; the Excel-generation step needs it
-make                    # builds lib/libschedule.a, then links bin/scheduler against it
-make run                # runs bin/scheduler on the sample data AND builds the .xlsx
-make clean              # removes build/, lib/, bin/, output/
-```
-
-On macOS and Linux, where the interpreter is called `python3`, pass it to
-make: `make run PYTHON=python3` (Windows: `make run PYTHON=py`).
-
-`make` alone only compiles — nothing is written to `output/` until you run
-`make run` (or invoke the binary directly). `make docs` is kept as an alias
-for `make run`, since generating the workbook is now the normal end of the
-pipeline rather than a separate opt-in step.
-
-## Running
-
-```
-./bin/scheduler <class_schedule_file> <faculty_info_file> [output_dir]
-```
-
-Example, using the bundled sample data (this is what `make run` does):
-
-```
-./bin/scheduler data/class_schedule.txt data/faculty_info.txt output
-python3 scripts/csv_to_excel.py output/class_schedule.csv output/office_hours.csv output/faculty_schedule.xlsx
-```
-
-This writes:
-
-- `output/schedule_report.txt` — human-readable teaching + office-hours report (plain text)
-- `output/class_schedule.csv` — flat CSV of every course section
-- `output/office_hours.csv` — flat CSV of every office-hour block
-- `output/faculty_schedule.xlsx` — **the final output**: one Excel sheet per
-  instructor, each with a CLASS SCHEDULE table and an OFFICE HOURS table,
-  built from the two CSVs above by `scripts/csv_to_excel.py`
-
-## Input file formats
-
-Both files are pipe-delimited text. Lines starting with `#` and blank lines
-are ignored, so each file is self-documenting — see the comments at the top
-of `data/class_schedule.txt` and `data/faculty_info.txt` for the exact field
-list. In short:
-
-- **Class schedule** (`CourseCode|Title|Instructor|Days|StartTime|EndTime|Room`)
-  is the syllabus data: what each instructor teaches, when, and where.
-- **Faculty info** (`Instructor|Department|WeeklyOfficeHours|OfficeRoom|PreferredDays`)
-  is the office-hours policy data the lecturer supplies: how many office
-  hours per week each faculty member owes, and which days to fall back to
-  if their teaching days don't leave enough free time.
-
-You can edit these two files, or point the program at your own files with
-the same format, without touching any C code.
-
-## Where the input files live, and why
-
-Both input files are read from the **local filesystem** (plain paths passed
-as command-line arguments) rather than fetched over a network. A university
-scheduling office runs this on a lab machine against files it already
-owns — the syllabus export and the faculty roster are institutional records,
-not public data, so there is nothing to fetch from the Internet and no
-reason to add network I/O, HTTP parsing, or credentials-handling to a
-C program whose job is schedule arithmetic. Reading local files also keeps
-the program deterministic and testable (`make run` always produces the same
-output from the same two files) and keeps its only external dependency at
-the C level down to the standard library (`stdio.h`) — a static library
-built for portability and offline use shouldn't require a network stack.
-
-## Static library and Makefile
-
-- **Static library**: `src/course.c`, `src/faculty.c`, `src/parser.c`, and
-  `src/scheduler.c` are compiled into object files and archived with
-  `ar rcs` into `lib/libschedule.a`. `src/main.c` is compiled separately and
-  linked against that archive (`-Llib -lschedule`) to produce `bin/scheduler`.
-  See `Makefile` for the exact rules — `$(STATIC_LIB)` depends on the four
-  object files, and `$(TARGET)` depends on `main.o` plus the archive, so `make`
-  only rebuilds what actually changed.
-- **Makefile**: uses pattern rules and order-only prerequisites (`build/`,
-  `lib/`, `bin/`, `output/`) so directories are created on demand, and
-  expresses the compile → archive → link → run → convert-to-Excel pipeline
-  as explicit targets (`all`, `run`, `docs`, `clean`). The Python conversion
-  step is a separate rule (invoked by `make run`) rather than something the
-  C program does itself, so the C build has no Python dependency and the
-  document-generation step can be swapped out independently.
-
-## Office-hours algorithm
-
-For each faculty member, the scheduler looks at the gaps around their own
-class times — before their first class of the day, between back-to-back
-classes, and after their last class — and fills those gaps with blocks (up
-to 2 hours each) until their required weekly office hours are met, never
-overlapping a class. If an instructor's teaching days don't leave enough
-free time, the scheduler falls back to their `PreferredDays` from the
-faculty file to place the remaining hours.
-
-## Regenerating the Excel output
-
-`scripts/csv_to_excel.py <class_schedule.csv> <office_hours.csv> <output.xlsx>`
-reads the two CSVs the C program wrote and builds one formatted sheet per
-instructor — a CLASS SCHEDULE table followed by an OFFICE HOURS table, both
-styled with header shading to match the sample handout (`openpyxl`
-required). It's invoked automatically by `make run`; run it by hand on any
-matching pair of CSVs if you want to convert a different run's output
-without recompiling.
-
----
-
-# Prolog Knowledge and Question System
+COSC 369 – Software Engineering I
 
 ## Overview
 
-The original project is a C-based faculty teaching and office-hours scheduler. It reads faculty and class information, generates teaching and office-hour schedules, produces CSV output files, and creates an Excel workbook.
+This project began as a faculty teaching and office-hours scheduling system written in C.
 
-The project has been extended with a Python, PySwip, and SWI-Prolog knowledge system.
+The original program reads class-schedule information and faculty information, generates teaching schedules and conflict-free office-hour schedules, and creates CSV, text, and Excel output files.
 
-The knowledge system allows a user to ask questions about:
+The project was later extended with Python, SWI-Prolog, and PySwip to create a searchable knowledge base containing faculty, course, office-hour, and syllabus information.
 
+For the final project, the system has been extended again into a GPT-style syllabus assistant.
+
+The current system allows a user to ask natural-language questions about:
+
+- Professors
 - Courses
-- Faculty members
 - Teaching assignments
-- Faculty office hours
+- Office hours
 - Office locations
+- Professor email addresses
 - Departments
-- Available syllabus information
+- Course schedules
 - Course prerequisites
-- Course policies
 - Course descriptions
+- Attendance policies
+- Late-work policies
+- Device policies
+- Academic-integrity policies
+- Grading
 - Course events and dates
-- Course meeting times
 
-Python converts the scheduler output and available syllabus information into Prolog facts. PySwip connects the Python question interface to SWI-Prolog so that Prolog can use facts and rules to answer questions.
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+The final-project extension also adds:
+
+- Typo-tolerant questions using RapidFuzz
+- Professor and course entity recognition
+- Intent recognition
+- Syllabus-domain scope checking
+- Protection against unsupported answers
+- A terminal question interface
+- A Streamlit GPT-style chat interface
+
+The existing Prolog knowledge base remains responsible for storing and reasoning over the available syllabus and faculty information.
+
+---
+
+# Main Project Features
+
+The project currently contains three connected parts.
+
+## 1. C Faculty Scheduler
+
+The original C program:
+
+- Reads a class schedule
+- Reads faculty information
+- Generates faculty teaching schedules
+- Generates office-hour schedules
+- Avoids conflicts between classes and office hours
+- Writes schedule information to text and CSV files
+- Produces an Excel workbook using Python
+
+## 2. Prolog Knowledge System
+
+The Prolog extension:
+
+- Converts generated schedule information into Prolog facts
+- Adds available syllabus information
+- Uses Prolog rules for querying and deductive reasoning
+- Allows questions to be asked through Python using PySwip
+
+## 3. Syllabus GPT
+
+The final-project extension:
+
+- Accepts more natural questions
+- Handles spelling mistakes
+- Recognizes professors and courses
+- Determines the user's intent
+- Rejects unrelated questions
+- Avoids inventing information that is not available
+- Provides a GPT-style browser interface using Streamlit
+
+---
+
+# System Architecture
+
+The current system works as follows:
+
+```text
+Class Schedule
+Faculty Information
+Syllabus Information
+        |
+        v
+    C Scheduler
+        |
+        +--------------------------+
+        |                          |
+        v                          v
+class_schedule.csv          office_hours.csv
+        |                          |
+        +------------+-------------+
+                     |
+                     v
+          build_knowledge_base.py
+                     |
+                     v
+          generated_facts.pl
+                     +
+                 rules.pl
+                     |
+                     v
+                SWI-Prolog
+                     |
+                     v
+                  PySwip
+                     |
+                     v
+             NLP Processing
+        ------------------------
+        RapidFuzz
+        Entity Recognition
+        Intent Recognition
+        Scope Checking
+                     |
+                     v
+             ask_questions.py
+                     |
+             +-------+-------+
+             |               |
+             v               v
+       Terminal Chat    Streamlit Chat
+                         Syllabus GPT
+```
+
+---
+
+# Project Structure
+
+```text
+Soft-Engineering-Assignment-1/
+│
+├── data/
+│   ├── class_schedule.txt
+│   ├── faculty_info.txt
+│   │
+│   └── syllabi/
+│       ├── Sept1_28_Syllabus_COSC 369-Software Engineering- - Dr. Tankeh updated.docx
+│       └── appolo_tankeh_syllabus_facts.txt
+│
+├── include/
+│
+├── src/
+│   ├── course.c
+│   ├── faculty.c
+│   ├── main.c
+│   ├── parser.c
+│   └── scheduler.c
+│
+├── scripts/
+│   ├── ask_questions.py
+│   ├── build_knowledge_base.py
+│   ├── chat_app.py
+│   ├── csv_to_excel.py
+│   └── nlp_tools.py
+│
+├── prolog/
+│   ├── rules.pl
+│   └── generated_facts.pl
+│
+├── output/
+│   ├── class_schedule.csv
+│   ├── faculty_schedule.xlsx
+│   ├── office_hours.csv
+│   └── schedule_report.txt
+│
+├── .gitignore
+├── .gitlab-ci.yml
+├── Makefile
+├── README.md
+└── requirements.txt
+```
+
+---
 
 # Requirements
 
-The project requires the following software:
+The project requires:
 
 - C compiler
 - Make
@@ -182,6 +196,8 @@ The project requires the following software:
 - SWI-Prolog
 - PySwip
 - openpyxl
+- RapidFuzz
+- Streamlit
 
 The Python dependencies are listed in:
 
@@ -189,14 +205,16 @@ The Python dependencies are listed in:
 requirements.txt
 ```
 
-The file contains:
+The file should contain:
 
 ```text
 openpyxl
 pyswip
+rapidfuzz
+streamlit
 ```
 
-Install the Python dependencies with:
+Install them with:
 
 ```bash
 python -m pip install -r requirements.txt
@@ -214,26 +232,28 @@ py -m pip install -r requirements.txt
 
 SWI-Prolog must be installed separately because PySwip communicates with SWI-Prolog.
 
-Python and SWI-Prolog should use matching architectures. For example:
+Python and SWI-Prolog should use matching architectures.
+
+For example:
 
 ```text
-Python       64-bit
-SWI-Prolog   64-bit
+Python:       64-bit
+SWI-Prolog:   64-bit
 ```
 
-SWI-Prolog can be checked with:
+Check SWI-Prolog with:
 
 ```bash
 swipl --version
 ```
 
-Python architecture can be checked with:
+Check Python architecture with:
 
 ```bash
 python -c "import struct; print(struct.calcsize('P') * 8)"
 ```
 
-A successful PySwip connection can be tested with:
+Test PySwip with:
 
 ```bash
 python -c "from pyswip import Prolog; p=Prolog(); print(list(p.query('X = 5')))"
@@ -247,47 +267,37 @@ A successful result should look similar to:
 
 ---
 
-# Optional Windows Virtual Environment
+# Recommended Windows Virtual Environment
 
-A Python virtual environment is recommended on Windows so that the project uses the correct Python installation.
-
-This project was tested with Python 3.12 64-bit.
-
-Create the virtual environment from the project root:
+Create a virtual environment from the project root:
 
 ```powershell
 py -3.12 -m venv .venv
 ```
 
-Activate it in PowerShell:
+Activate it:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 ```
 
-When activated, the terminal should begin with:
+The terminal should begin with:
 
 ```text
 (.venv)
 ```
 
-Check the Python version:
+Check the active Python:
 
 ```powershell
 python --version
 ```
 
-Check which Python is being used:
-
 ```powershell
 python -c "import sys; print(sys.executable)"
 ```
 
-The path should point to:
-
-```text
-.venv\Scripts\python.exe
-```
+The executable should point to the `.venv` directory.
 
 Install the requirements:
 
@@ -299,75 +309,26 @@ The `.venv` directory should not be committed to Git.
 
 ---
 
-# Project Structure
+# Original Input Files
 
-Important project files and folders include:
-
-```text
-Soft-Engineering-Assignment-1/
-│
-├── data/
-│   ├── class_schedule.txt
-│   ├── faculty_info.txt
-│   └── syllabi/
-│       ├── Appolo_Tankeh_COSC369_Syllabus.docx
-│       └── appolo_tankeh_syllabus_facts.txt
-│
-├── include/
-│   ├── course.h
-│   ├── faculty.h
-│   ├── parser.h
-│   └── scheduler.h
-│
-├── src/
-│   ├── course.c
-│   ├── faculty.c
-│   ├── parser.c
-│   ├── scheduler.c
-│   └── main.c
-│
-├── scripts/
-│   ├── csv_to_excel.py
-│   ├── build_knowledge_base.py
-│   └── ask_questions.py
-│
-├── prolog/
-│   ├── rules.pl
-│   └── generated_facts.pl
-│
-├── output/
-│   ├── class_schedule.csv
-│   ├── office_hours.csv
-│   ├── schedule_report.txt
-│   └── faculty_schedule.xlsx
-│
-├── Makefile
-├── requirements.txt
-├── README.md
-├── .gitlab-ci.yml
-└── .gitignore
-```
-
----
-
-# Original C Program Inputs
-
-The original C scheduler continues to use exactly two input files:
+The C scheduler uses:
 
 ```text
 data/class_schedule.txt
 data/faculty_info.txt
 ```
 
-The syllabus information is not a third input to the C scheduler.
+These files are used to generate faculty teaching schedules and office hours.
 
-Instead, syllabus information is used by the Python and Prolog knowledge-system extension after the original C scheduler creates its output files.
+The syllabus information is not directly read by the C scheduler.
+
+Instead, syllabus information is added later by the Python and Prolog knowledge-system extension.
 
 ---
 
-# Generated Files
+# Generated Output
 
-The C scheduler generates:
+The scheduler creates:
 
 ```text
 output/class_schedule.csv
@@ -375,120 +336,25 @@ output/office_hours.csv
 output/schedule_report.txt
 ```
 
-The Python Excel helper generates:
+The Python Excel helper creates:
 
 ```text
 output/faculty_schedule.xlsx
 ```
 
-The Prolog knowledge-base builder generates:
+The Prolog knowledge-base builder creates:
 
 ```text
 prolog/generated_facts.pl
 ```
 
-`generated_facts.pl` is generated automatically and should not be edited manually.
-
-If the source data or syllabus facts change, regenerate the file using:
-
-```bash
-make knowledge
-```
-
-or on Windows:
-
-```bash
-make knowledge PYTHON=py
-```
+`generated_facts.pl` is generated automatically and should not normally be edited manually.
 
 ---
 
-# How the Knowledge System Works
+# Building the C Project
 
-The complete flow of the project is:
-
-```text
-class_schedule.txt
-faculty_info.txt
-        |
-        v
-    C Scheduler
-        |
-        +-------------------------+
-        |                         |
-        v                         v
-class_schedule.csv        office_hours.csv
-        |                         |
-        +------------+------------+
-                     |
-                     v
-          build_knowledge_base.py
-                     |
-              + syllabus facts
-                     |
-                     v
-          generated_facts.pl
-                     +
-                 rules.pl
-                     |
-                     v
-                SWI-Prolog
-                     |
-                     v
-                  PySwip
-                     |
-                     v
-           ask_questions.py
-                     |
-                     v
-             User Questions
-```
-
-The original C code remains responsible for:
-
-- Reading the class schedule
-- Reading faculty information
-- Generating faculty teaching schedules
-- Generating office-hour schedules
-- Creating the schedule report
-- Creating CSV output
-
-Python and Prolog extend the original program by creating a searchable knowledge base.
-
----
-
-# Available Syllabus Information
-
-The current project includes syllabus information for:
-
-```text
-COSC 369 - Software Engineering I
-Dr. Appolo Tankeh
-```
-
-The syllabus information is stored in:
-
-```text
-data/syllabi/appolo_tankeh_syllabus_facts.txt
-```
-
-Only available syllabus information is added to the knowledge base.
-
-The project does not create or assume syllabus information for faculty members or courses for which a syllabus was not provided.
-
----
-
-# Building the Project
-
-All commands should be run from the root project directory:
-
-```text
-Soft-Engineering-Assignment-1/
-```
-
-## Build the C Program
-
-Run:
+From the project root, run:
 
 ```bash
 make
@@ -496,26 +362,9 @@ make
 
 This compiles the C source files.
 
-The following source files are compiled into a static library:
+The project uses a static library for the scheduler modules.
 
-```text
-src/course.c
-src/faculty.c
-src/parser.c
-src/scheduler.c
-```
-
-The static library is created at:
-
-```text
-lib/libschedule.a
-```
-
-The main program is compiled and linked against the static library to create:
-
-```text
-bin/scheduler
-```
+The main scheduler executable is then linked against that library.
 
 ---
 
@@ -535,41 +384,17 @@ make run PYTHON=python3
 
 This:
 
-1. Builds the C program if necessary.
+1. Builds the project if necessary.
 2. Runs the scheduler.
-3. Creates the text and CSV output files.
-4. Runs `csv_to_excel.py`.
+3. Generates the text output.
+4. Generates the CSV output.
 5. Creates the Excel workbook.
-
-The generated output is stored in:
-
-```text
-output/
-```
 
 ---
 
 # Generating the Prolog Knowledge Base
 
-## Windows
-
-```bash
-make knowledge PYTHON=py
-```
-
-## macOS or Linux
-
-```bash
-make knowledge PYTHON=python3
-```
-
-This command first runs the original scheduler and then executes:
-
-```text
-scripts/build_knowledge_base.py
-```
-
-The knowledge-base builder combines information from:
+The knowledge-base builder combines:
 
 ```text
 output/class_schedule.csv
@@ -584,42 +409,140 @@ and generates:
 prolog/generated_facts.pl
 ```
 
----
+The command can be run directly with:
 
-# Running the Automatic Knowledge Demo
+```bash
+python scripts/build_knowledge_base.py output/class_schedule.csv output/office_hours.csv data/faculty_info.txt data/syllabi/appolo_tankeh_syllabus_facts.txt prolog/generated_facts.pl
+```
 
-The automatic demo tests the Python, PySwip, and Prolog connection without requiring interactive input.
+The Makefile can also be used.
 
 ## Windows
 
 ```bash
-make demo PYTHON=py
+make knowledge PYTHON=py
 ```
 
 ## macOS or Linux
 
 ```bash
-make demo PYTHON=python3
+make knowledge PYTHON=python3
 ```
-
-The demo automatically asks several questions and prints the answers returned from the Prolog knowledge base.
-
-This command is also useful for automated testing because no keyboard input is required.
 
 ---
 
-# Running the Interactive Question System
+# Current Syllabus Information
 
-## Windows
+The current project contains syllabus information for:
 
-```bash
-make ask PYTHON=py
+```text
+COSC 369 - Software Engineering I
+Dr. Appolo Tankeh
 ```
 
-## macOS or Linux
+The extracted syllabus facts are stored in:
+
+```text
+data/syllabi/appolo_tankeh_syllabus_facts.txt
+```
+
+The currently stored information includes:
+
+- Course title
+- Professor
+- Professor email
+- Professor office
+- Office hours
+- Prerequisites
+- Course description
+- Attendance policy
+- Late-work policy
+- Device policy
+- Academic-integrity policy
+- Grading information
+- Midterm date
+- Project proposal/report date
+- Final-project presentation date
+- Final-exam date
+
+The system only answers using information that is available in the knowledge base.
+
+---
+
+# Prolog Knowledge System
+
+The knowledge system uses:
+
+```text
+prolog/generated_facts.pl
+```
+
+and:
+
+```text
+prolog/rules.pl
+```
+
+The facts contain the stored information.
+
+The rules determine how the information can be queried.
+
+Examples of facts include:
+
+```prolog
+teaches('Dr. Appolo Tankeh', 'COSC 369').
+```
+
+```prolog
+syllabus_office(
+    'Dr. Appolo Tankeh',
+    'CS 108'
+).
+```
+
+```prolog
+syllabus_email(
+    'Dr. Appolo Tankeh',
+    'atankeh@bowiestate.edu'
+).
+```
+
+```prolog
+prerequisite(
+    'COSC 369',
+    'COSC 214'
+).
+```
+
+```prolog
+prerequisite(
+    'COSC 369',
+    'COSC 330'
+).
+```
+
+An example rule is:
+
+```prolog
+teaches_course(Professor, Course) :-
+    teaches(Professor, Course).
+```
+
+Another example is:
+
+```prolog
+course_prerequisite(Course, Prerequisite) :-
+    prerequisite(Course, Prerequisite).
+```
+
+---
+
+# Running the Terminal Question System
+
+Run:
 
 ```bash
-make ask PYTHON=python3
+python scripts/ask_questions.py
 ```
 
 The program displays:
@@ -636,11 +559,7 @@ Type 'exit' to quit.
 Question:
 ```
 
-The user can then type normal-English questions.
-
----
-
-# Supported Question Examples
+The terminal system can answer normal-English questions.
 
 Examples include:
 
@@ -649,23 +568,15 @@ Who teaches COSC 369?
 ```
 
 ```text
-What classes does Adedoyin, Anthony teach?
-```
-
-```text
 When are Dr. Appolo Tankeh's office hours?
 ```
 
 ```text
-Which office hours are on Wednesday?
+What is the email for Dr. Appolo Tankeh?
 ```
 
 ```text
 Where is Dr. Appolo Tankeh's office?
-```
-
-```text
-What is the email for Dr. Appolo Tankeh?
 ```
 
 ```text
@@ -702,104 +613,465 @@ Type:
 exit
 ```
 
-to leave the interactive question system.
+to leave the program.
 
 ---
 
-# Example COSC 369 Queries
+# Natural-Language Processing Extension
+
+The final-project extension adds:
+
+```text
+scripts/nlp_tools.py
+```
+
+This file handles the NLP features used by the assistant.
+
+The NLP layer performs:
+
+- Fuzzy matching
+- Typo handling
+- Professor recognition
+- Course recognition
+- Intent recognition
+- Policy recognition
+- Event recognition
+- Day recognition
+- Scope checking
+
+Professors and courses are read directly from the Prolog knowledge base.
+
+They are not manually hard-coded into the NLP layer.
+
+This allows the natural-language system to expand as additional information is added to the knowledge base.
+
+---
+
+# Typo Handling with RapidFuzz
+
+RapidFuzz is used to recognize misspelled names and question terms.
+
+For example:
+
+```text
+Question:
+whn are tanke offce ours
+```
+
+The system can recognize:
+
+```text
+tanke
+```
+
+as:
+
+```text
+Dr. Appolo Tankeh
+```
+
+The program can then determine that the user is asking about office hours.
+
+Example response:
+
+```text
+I matched 'tanke' to 'Dr. Appolo Tankeh'.
+
+Office hours for Dr. Appolo Tankeh:
+- Thursday: 10:45 AM - 1:00 PM (COSC 369)
+- Tuesday: 10:45 AM - 1:00 PM (COSC 369)
+```
+
+This allows users to ask questions without requiring perfect spelling.
+
+---
+
+# Entity Recognition
+
+The NLP system identifies known entities such as professors and courses.
 
 Example:
 
 ```text
-Question: Who teaches COSC 369?
+what email tanke
 ```
 
-Possible output:
+The system identifies:
+
+```text
+Professor:
+Dr. Appolo Tankeh
+```
+
+and determines that the user is asking for an email address.
+
+The Prolog knowledge base is then queried.
+
+Example response:
+
+```text
+Dr. Appolo Tankeh's email is atankeh@bowiestate.edu.
+```
+
+---
+
+# Intent Recognition
+
+The assistant attempts to determine what type of question the user is asking.
+
+Supported intents include:
+
+- Who teaches a course
+- Courses taught by a professor
+- Professor office hours
+- Office hours on a specific day
+- Professor office location
+- Professor department
+- Professor email
+- Course prerequisites
+- Course description
+- Grading
+- Course policy
+- Course events
+- Course meeting times
+
+Example:
+
+```text
+where is tankeh's office
+```
+
+The system recognizes the office-location intent.
+
+Example response:
+
+```text
+Dr. Appolo Tankeh's office is CS 108.
+```
+
+---
+
+# Syllabus Scope Checking
+
+The assistant is intentionally limited to the available academic knowledge base.
+
+A completely unrelated question is rejected.
+
+Example:
+
+```text
+Who won the Ravens game?
+```
+
+The assistant responds:
+
+```text
+I cannot answer that question because it is outside the syllabus knowledge base. I can only answer questions about course syllabi, professors, office hours, schedules, prerequisites, course policies, grades, and course events.
+```
+
+This prevents unrelated questions from being sent through the academic knowledge system.
+
+---
+
+# Known Entity but Unsupported Information
+
+The assistant also handles questions that mention a known professor or course but request information that is not available.
+
+Example:
+
+```text
+What car does Tankeh drive?
+```
+
+The system recognizes Dr. Appolo Tankeh.
+
+However, vehicle information does not exist in the syllabus knowledge base.
+
+The assistant responds:
+
+```text
+I recognize the professor or course you mentioned, but the information you asked for is not available in the syllabus knowledge base. I can only answer questions using the available syllabus, faculty, schedule, and office-hour information.
+```
+
+This prevents the application from creating or guessing information that is not available in the supplied documents.
+
+---
+
+# GPT-Style Streamlit Interface
+
+The browser-based chat interface is located at:
+
+```text
+scripts/chat_app.py
+```
+
+Start it with:
+
+```bash
+python -m streamlit run scripts/chat_app.py
+```
+
+Streamlit normally displays a local address similar to:
+
+```text
+http://localhost:8501
+```
+
+The application is titled:
+
+```text
+Syllabus GPT
+```
+
+Users can ask questions directly through the browser.
+
+Example:
+
+```text
+User:
+Who teaches COSC 369?
+```
+
+Response:
 
 ```text
 COSC 369 is taught by Dr. Appolo Tankeh.
 ```
 
-Example:
+Another example:
 
 ```text
-Question: When are Dr. Appolo Tankeh's office hours?
+User:
+where is tankeh's office
 ```
 
-Possible output:
+Response:
 
 ```text
-Office hours for Dr. Appolo Tankeh:
-- Tuesday: 10:45 AM - 1:00 PM (COSC 369)
-- Thursday: 10:45 AM - 1:00 PM (COSC 369)
+Dr. Appolo Tankeh's office is CS 108.
 ```
 
-Example:
+The Streamlit application uses the same:
+
+- NLP processing
+- Prolog facts
+- Prolog rules
+- PySwip connection
+
+as the terminal application.
+
+---
+
+# Example Final-Project Questions
+
+The following questions can be used to demonstrate the system.
+
+## Normal Syllabus Question
 
 ```text
-Question: What are the prerequisites for COSC 369?
+Who teaches COSC 369?
 ```
 
-Possible output:
+## Typo Question
 
 ```text
-The prerequisites listed for COSC 369 are: COSC 214, COSC 330.
+whn are tanke offce ours
+```
+
+## Professor Email Question
+
+```text
+what email tanke
+```
+
+## Office Question
+
+```text
+where is tankeh's office
+```
+
+## Prerequisite Question
+
+```text
+what are the prerequisites for cosc369
+```
+
+## Policy Question
+
+```text
+what is the attendance policy for COSC 369
+```
+
+## Grading Question
+
+```text
+what percent is the final exam worth
+```
+
+## Course Event Question
+
+```text
+when is the midterm
+```
+
+## Course Schedule Question
+
+```text
+when does cosc369 meet
+```
+
+## Out-of-Scope Question
+
+```text
+Who won the Ravens game?
+```
+
+## Known Professor but Unsupported Information
+
+```text
+What car does Tankeh drive?
 ```
 
 ---
 
-# Prolog Files
+# Person 1 - NLP and User Interface
 
-## `generated_facts.pl`
+Person 1 is responsible for the user-facing portion of the final project.
 
-This file contains automatically generated Prolog facts.
+This includes:
 
-Examples of generated facts include:
+- Maintaining the existing document/knowledge-base connection
+- RapidFuzz typo matching
+- Professor recognition
+- Course recognition
+- Intent recognition
+- Scope checking
+- Unsupported-information handling
+- Terminal interaction
+- Streamlit GPT-style interface
 
-```prolog
-teaches('Dr. Appolo Tankeh', 'COSC 369').
+The Person 1 flow is:
 
-syllabus_office('Dr. Appolo Tankeh', 'CS 108').
-
-syllabus_email(
-    'Dr. Appolo Tankeh',
-    'atankeh@bowiestate.edu'
-).
-
-prerequisite('COSC 369', 'COSC 214').
-
-prerequisite('COSC 369', 'COSC 330').
+```text
+User Question
+      |
+      v
+Typo / Fuzzy Matching
+      |
+      v
+Entity Recognition
+      |
+      v
+Intent Recognition
+      |
+      v
+Scope Check
+      |
+      v
+Prolog Knowledge Base
+      |
+      v
+Natural-Language Answer
 ```
 
-## `rules.pl`
+---
 
-This file contains Prolog rules that use the generated facts.
+# Person 2 - Neo4j and Reasoning Extension
 
-For example:
+The second portion of the final project is designed to extend the backend.
 
-```prolog
-teaches_course(Professor, Course) :-
-    teaches(Professor, Course).
+Planned Person 2 work includes:
+
+- Neo4j graph database
+- Graph modeling
+- Cypher queries
+- Python-to-Neo4j integration
+- Graph-based faculty/course relationships
+- Prolog and Datalog reasoning integration
+- Soufflé Datalog examples
+- Machine-learning data/model-management relationships
+
+The planned full architecture is:
+
+```text
+                    USER
+                     |
+                     v
+               Syllabus GPT
+                     |
+                     v
+              NLP Processing
+                     |
+                     v
+                Query Router
+               /            \
+              v              v
+           Prolog           Neo4j
+          Reasoning     Knowledge Graph
+               \            /
+                \          /
+                  v      v
+                   Answer
 ```
 
-and:
+Neo4j integration is a backend extension and does not require replacing the existing Streamlit frontend.
 
-```prolog
-course_prerequisite(Course, Prerequisite) :-
-    prerequisite(Course, Prerequisite).
+---
+
+# Future Neo4j Graph Model
+
+Example nodes may include:
+
+```text
+Professor
+Course
+Department
+Syllabus
+OfficeHour
+Assignment
+Policy
+Dataset
+Model
+ModelVersion
 ```
 
-The facts represent stored information.
+Example relationships may include:
 
-The rules allow Prolog to reason over and query that information.
+```text
+Professor -[:TEACHES]-> Course
+```
+
+```text
+Professor -[:HAS_OFFICE_HOUR]-> OfficeHour
+```
+
+```text
+Course -[:HAS_SYLLABUS]-> Syllabus
+```
+
+```text
+Course -[:HAS_POLICY]-> Policy
+```
+
+```text
+Course -[:PREREQUISITE]-> Course
+```
+
+For machine-learning data and model management:
+
+```text
+Dataset -[:USED_TO_TRAIN]-> Model
+```
+
+```text
+Model -[:HAS_VERSION]-> ModelVersion
+```
 
 ---
 
 # Testing Prolog Directly
 
-SWI-Prolog can also be used directly.
-
-Start Prolog:
+Start SWI-Prolog:
 
 ```bash
 swipl
@@ -817,13 +1089,13 @@ Load the rules:
 consult('prolog/rules.pl').
 ```
 
-Example query:
+Example:
 
 ```prolog
 teaches_course(Professor, 'COSC 369').
 ```
 
-Example result:
+Possible result:
 
 ```text
 Professor = 'Dr. Appolo Tankeh'.
@@ -835,17 +1107,15 @@ Example prerequisite query:
 course_prerequisite('COSC 369', Prerequisite).
 ```
 
-Prolog may return more than one result.
-
 Press:
 
 ```text
 ;
 ```
 
-to request the next solution.
+to request another result.
 
-Exit SWI-Prolog with:
+Exit with:
 
 ```prolog
 halt.
@@ -853,106 +1123,45 @@ halt.
 
 ---
 
-# Important Makefile Tab Rule
-
-Makefile command lines underneath a target must begin with an actual TAB character.
-
-For example:
-
-```makefile
-knowledge: run
-	$(PYTHON) $(SCRIPT_DIR)/build_knowledge_base.py \
-		$(OUT_DIR)/class_schedule.csv \
-		$(OUT_DIR)/office_hours.csv \
-		$(FACULTY_FILE) \
-		$(SYLLABUS_FACTS) \
-		$(GENERATED_FACTS)
-```
-
-The line beginning with:
-
-```makefile
-$(PYTHON)
-```
-
-must have a TAB before it.
-
-Do not replace the TAB with spaces.
-
-The same rule applies to commands underneath targets such as:
-
-```text
-$(STATIC_LIB):
-$(TARGET):
-$(BUILD_DIR)/%.o:
-run:
-knowledge:
-ask:
-demo:
-clean:
-```
-
-If spaces are used instead of a TAB, Make may display an error such as:
-
-```text
-*** missing separator. Stop.
-```
-
----
-
 # Makefile Commands
 
-The primary Makefile commands are:
+Build the project:
 
 ```bash
 make
 ```
 
-Build the C program.
+Run the scheduler:
 
 ```bash
 make run
 ```
 
-Run the scheduler and generate the standard output files.
+Generate the Prolog knowledge base:
 
 ```bash
 make knowledge
 ```
 
-Run the scheduler and generate the Prolog knowledge base.
+Run the automatic knowledge demo:
 
 ```bash
 make demo
 ```
 
-Generate the knowledge base and run automatic example questions.
+Run the interactive question system:
 
 ```bash
 make ask
 ```
 
-Generate the knowledge base and start the interactive question system.
-
-```bash
-make docs
-```
-
-Alias for `make run`.
+Clean generated build/output files:
 
 ```bash
 make clean
 ```
 
-Remove generated build and output files.
-
----
-
-# Windows Python Override
-
-On this Windows configuration, the `py` launcher is used to ensure that the correct Windows Python installation is used instead of the Python installation provided by MSYS2.
-
-Therefore the recommended Windows commands are:
+On Windows, use the Python launcher when necessary:
 
 ```bash
 make run PYTHON=py
@@ -970,371 +1179,8 @@ make demo PYTHON=py
 make ask PYTHON=py
 ```
 
-The Makefile uses:
-
-```makefile
-PYTHON ?= python
-```
-
-This allows the Python command to be overridden without modifying the Makefile.
-
-On macOS, Linux, or in the GitLab CI pipeline, use:
-
-```bash
-make run PYTHON=python3
-```
-
-```bash
-make knowledge PYTHON=python3
-```
-
-```bash
-make demo PYTHON=python3
-```
-
 ---
 
-# Cleaning and Rebuilding the Project
+# Important Makefile Rule
 
-To remove generated build/output files:
-
-```bash
-make clean
-```
-
-Then rebuild:
-
-```bash
-make
-```
-
-On Windows, a complete test can be performed with:
-
-```bash
-make clean
-make
-make run PYTHON=py
-make knowledge PYTHON=py
-make demo PYTHON=py
-make ask PYTHON=py
-```
-
----
-
-# When Syllabus Facts Are Changed
-
-If information inside:
-
-```text
-data/syllabi/appolo_tankeh_syllabus_facts.txt
-```
-
-is changed, `generated_facts.pl` must be regenerated.
-
-Run:
-
-```bash
-make knowledge PYTHON=py
-```
-
-on Windows.
-
-Or:
-
-```bash
-make knowledge PYTHON=python3
-```
-
-on Linux.
-
-Do not manually modify:
-
-```text
-prolog/generated_facts.pl
-```
-
-because it will be overwritten the next time the knowledge base is generated.
-
----
-
-# Git Ignore Notes
-
-The following generated/local items should not be committed:
-
-```text
-.venv/
-build/
-lib/
-bin/
-__pycache__/
-*.pyc
-prolog/generated_facts.pl
-.DS_Store
-```
-
-The `.venv` directory contains local Python packages and can be recreated using `requirements.txt`.
-
-`generated_facts.pl` can be recreated using:
-
-```bash
-make knowledge
-```
-
----
-
-# Continuous Integration (GitLab CI/CD)
-
-The repository includes a GitLab pipeline defined in `.gitlab-ci.yml`. It
-runs automatically on every push to GitLab and checks that the whole
-C → Python → Prolog chain still works on a clean machine.
-
-All jobs use the `python:3.12-bookworm` Docker image, which already
-includes `gcc` and `make`.
-
-| Stage       | Job         | What it does                                                                                                 | Artifacts                       |
-|-------------|-------------|--------------------------------------------------------------------------------------------------------------|---------------------------------|
-| `build`     | `build`     | `make all` with `-Werror` (any compiler warning fails the build); checks `lib/libschedule.a` and `bin/scheduler` exist | `lib/`, `bin/`                  |
-| `schedule`  | `schedule`  | Installs `openpyxl`, runs `make run`, checks all four output files are non-empty, prints the report          | `output/` (incl. the `.xlsx`)   |
-| `knowledge` | `knowledge` | Installs SWI-Prolog and `requirements.txt`, checks PySwip, runs `make demo`                                  | `prolog/generated_facts.pl`     |
-
-`make demo` is used instead of `make ask` because the interactive question
-system waits for keyboard input, which a CI job cannot provide.
-
-## Pushing to GitLab and GitHub
-
-The project is kept on two remotes:
-
-```bash
-git remote -v
-# origin  https://github.com/Ari3106/Soft-Engineering-Assignment-1.git
-# gitlab  https://gitlab.com/cs369-group/soft-engineering-assignment-2.git
-```
-
-Push to both after committing:
-
-```bash
-git push origin Mock    # GitHub (no pipeline runs here)
-git push gitlab Mock    # GitLab (starts the pipeline)
-```
-
-To add the GitLab remote on a new clone:
-
-```bash
-git remote add gitlab https://gitlab.com/cs369-group/soft-engineering-assignment-2.git
-```
-
-Neither site accepts your account password for Git over HTTPS. Use a
-personal access token as the password instead:
-
-- **GitLab:** avatar → Edit profile → Access tokens → Generate token →
-  Legacy token, with the `read_repository` and `write_repository` scopes.
-- **GitHub:** Settings → Developer settings → Personal access tokens →
-  Tokens (classic), with the `repo` scope. Or run `gh auth login`.
-
-## Viewing results
-
-1. In the GitLab project, open **Build → Pipelines**.
-2. Click a pipeline to see its stages, then click a job to read its log.
-3. To download the generated files, click the download button on the
-   pipeline row and choose **`schedule:archive`**. This gives you the
-   `output/` folder with `faculty_schedule.xlsx`. They are also listed
-   under **Build → Artifacts**.
-
-To re-run without pushing: **Build → Pipelines → New pipeline**, pick the
-branch, and click **New pipeline**.
-
-## Running the same checks locally
-
-```bash
-make clean
-make all CFLAGS="-Wall -Wextra -Werror -std=c11 -Iinclude -g"
-make run PYTHON=python3
-make demo PYTHON=python3     # requires SWI-Prolog
-```
-
----
-
-# Troubleshooting
-
-## GitLab push fails with `HTTP Basic: Access denied`
-
-GitLab rejected the password. Create a personal access token (see
-[Pushing to GitLab and GitHub](#pushing-to-gitlab-and-github)), clear the
-saved credential, and push again, pasting the token as the password:
-
-```bash
-printf "protocol=https\nhost=gitlab.com\n\n" | git credential-osxkeychain erase   # macOS
-git push -u gitlab Mock
-```
-
----
-
-## Pipeline fails immediately with no jobs
-
-If **Build → Jobs** shows 0 jobs and the Pipelines page says *"Before you
-can run pipelines, we need to verify your account"*, it is not a problem
-with `.gitlab-ci.yml`. Free gitlab.com accounts must verify their identity
-before they can use GitLab's shared runners. Click **Verify my account**,
-then start a **New pipeline**.
-
----
-
-## `No module named pip`
-
-If the MSYS2 Python installation is being used accidentally, use the Windows Python launcher:
-
-```powershell
-py -3.12 --version
-```
-
-Create and activate the virtual environment:
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-Then install the requirements:
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
----
-
-## `No module named pyswip`
-
-Install the dependencies:
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-Verify PySwip:
-
-```powershell
-python -c "from pyswip import Prolog; print('PySwip imported successfully')"
-```
-
----
-
-## `swipl` Is Not Recognized
-
-Verify that SWI-Prolog is installed and that `swipl` was added to the current user's PATH.
-
-After installation, completely close and reopen VS Code.
-
-Then run:
-
-```powershell
-swipl --version
-```
-
----
-
-## Prolog Cannot Find a Predicate
-
-If an error similar to:
-
-```text
-existence_error(procedure, ...)
-```
-
-appears, regenerate the knowledge base:
-
-```bash
-make knowledge PYTHON=py
-```
-
-Then verify that the necessary facts are present in:
-
-```text
-prolog/generated_facts.pl
-```
-
----
-
-## Syllabus Information Does Not Appear
-
-Make sure the syllabus facts filename is exactly:
-
-```text
-appolo_tankeh_syllabus_facts.txt
-```
-
-The instructor's first name is spelled:
-
-```text
-Appolo
-```
-
-not:
-
-```text
-Apollo
-```
-
-After correcting the file or its contents, regenerate the knowledge base:
-
-```bash
-make knowledge PYTHON=py
-```
-
----
-
-## `missing separator` Make Error
-
-If Make reports:
-
-```text
-*** missing separator. Stop.
-```
-
-check the Makefile command lines.
-
-Commands underneath Makefile targets must begin with an actual TAB character rather than spaces.
-
----
-
-# Summary
-
-The system combines C, Python, and Prolog.
-
-```text
-C
-|
-|-- reads the original input files
-|-- generates teaching schedules
-|-- generates office-hour schedules
-|-- produces CSV and text output
-|
-v
-Python
-|
-|-- creates the Excel workbook
-|-- reads generated schedule data
-|-- reads available syllabus facts
-|-- generates Prolog facts
-|
-v
-SWI-Prolog
-|
-|-- stores facts
-|-- applies rules
-|-- answers queries
-|
-v
-PySwip
-|
-|-- connects Python to SWI-Prolog
-|
-v
-ask_questions.py
-|
-|-- accepts normal-English questions
-|-- displays the answers to the user
-```
-
-This allows the original scheduler to continue operating as a C program while adding a Prolog-based knowledge and question system.
-
-The GitLab CI/CD pipeline runs this entire chain on every push, so a change that breaks the C build, the Excel generation, or the Prolog knowledge base is caught right away.
+Commands underneath Makefile targets must begin with a
