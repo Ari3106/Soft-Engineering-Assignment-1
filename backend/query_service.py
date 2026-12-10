@@ -366,6 +366,294 @@ def run_reasoning_query(code):
     )
 
 
+def get_professors_for_course(code):
+    """Looks up every professor who teaches a course."""
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            from graph.queries import find_professors_for_course
+
+            rows = find_professors_for_course(conn, code)
+            if not rows:
+                return _not_found("neo4j", f"No professor found for {code}.")
+            professors = sorted({r["professor"] for r in rows if r.get("professor")})
+            return _found(f"{code} is taught by " + ", ".join(professors) + ".", "neo4j")
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(f"teaches_course(Professor, {_prolog_atom(code)})")
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No professor found for {code}.")
+
+    professors = sorted({_text(r["Professor"]) for r in results})
+    return _found(f"{code} is taught by " + ", ".join(professors) + ".", "prolog")
+
+
+def get_courses_for_professor(professor):
+    """Looks up every course a professor teaches."""
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            from graph.queries import find_courses_for_professor
+
+            rows = find_courses_for_professor(conn, professor)
+            if not rows:
+                return _not_found("neo4j", f"No courses found for {professor}.")
+            courses = sorted({r["code"] for r in rows if r.get("code")})
+            return _found(f"{professor} teaches: " + ", ".join(courses) + ".", "neo4j")
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(f"professor_course({_prolog_atom(professor)}, Course)")
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No courses found for {professor}.")
+
+    courses = sorted({_text(r["Course"]) for r in results})
+    return _found(f"{professor} teaches: " + ", ".join(courses) + ".", "prolog")
+
+
+def get_office_hours_on_day(day):
+    """Looks up every professor's office hours on a specific day."""
+    day_name = str(day).capitalize()
+
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            from graph.queries import find_office_hours_on_day
+
+            rows = find_office_hours_on_day(conn, day_name)
+            if not rows:
+                return _not_found("neo4j", f"No office hours found on {day_name}.")
+            lines = [
+                f"{r['professor']}: {r['start']} - {r['end']} ({r['related_course']})"
+                for r in rows
+            ]
+            return _found(f"Office hours on {day_name}:\n- " + "\n- ".join(lines), "neo4j")
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(
+        f"office_hours_on_day({str(day).lower()}, Professor, Start, End, Course)"
+    )
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No office hours found on {day_name}.")
+
+    lines = [
+        f"{_text(r['Professor'])}: {_text(r['Start'])} - {_text(r['End'])} ({_text(r['Course'])})"
+        for r in results
+    ]
+    return _found(f"Office hours on {day_name}:\n- " + "\n- ".join(lines), "prolog")
+
+
+def get_professor_office(professor):
+    """Looks up a professor's office."""
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            rows = conn.query(
+                "MATCH (p:Professor {name: $name}) "
+                "RETURN coalesce(p.office, p.office_room) AS office",
+                {"name": professor},
+            )
+            if not rows or not rows[0].get("office"):
+                return _not_found("neo4j", f"No office found for {professor}.")
+            return _found(f"{professor}'s office is {rows[0]['office']}.", "neo4j")
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(f"syllabus_office({_prolog_atom(professor)}, Office)")
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        results, error = _prolog_query(f"office_room({_prolog_atom(professor)}, Office)")
+        if error:
+            return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No office found for {professor}.")
+
+    office = _text(results[0]["Office"])
+    return _found(f"{professor}'s office is {office}.", "prolog")
+
+
+def get_professor_department(professor):
+    """Looks up a professor's department."""
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            rows = conn.query(
+                "MATCH (p:Professor {name: $name})-[:BELONGS_TO]->(d:Department) "
+                "RETURN d.name AS department",
+                {"name": professor},
+            )
+            if not rows:
+                return _not_found("neo4j", f"No department found for {professor}.")
+            return _found(f"{professor} is in the {rows[0]['department']} department.", "neo4j")
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(f"department({_prolog_atom(professor)}, Department)")
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No department found for {professor}.")
+
+    department = _text(results[0]["Department"])
+    return _found(f"{professor} is in the {department} department.", "prolog")
+
+
+def get_professor_email(professor):
+    """Looks up a professor's email address."""
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            rows = conn.query(
+                "MATCH (p:Professor {name: $name}) RETURN p.email AS email",
+                {"name": professor},
+            )
+            if not rows or not rows[0].get("email"):
+                return _not_found("neo4j", f"No email found for {professor}.")
+            return _found(f"{professor}'s email is {rows[0]['email']}.", "neo4j")
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(f"syllabus_email({_prolog_atom(professor)}, Email)")
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No email found for {professor}.")
+
+    email = _text(results[0]["Email"])
+    return _found(f"{professor}'s email is {email}.", "prolog")
+
+
+def get_prerequisites(code):
+    """Looks up the direct prerequisites for a course (not the transitive
+    closure -- see run_reasoning_query for that)."""
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            from graph.queries import find_prerequisites
+
+            rows = find_prerequisites(conn, code, indirect=False)
+            if not rows:
+                return _not_found("neo4j", f"No prerequisites found for {code}.")
+            prerequisites = sorted({r["prerequisite"] for r in rows if r.get("prerequisite")})
+            return _found(
+                f"The prerequisites listed for {code} are: " + ", ".join(prerequisites) + ".",
+                "neo4j",
+            )
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(f"course_prerequisite({_prolog_atom(code)}, Prerequisite)")
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No prerequisites found for {code}.")
+
+    prerequisites = sorted({_text(r["Prerequisite"]) for r in results})
+    return _found(
+        f"The prerequisites listed for {code} are: " + ", ".join(prerequisites) + ".",
+        "prolog",
+    )
+
+
+def get_description(code):
+    """Looks up a course's syllabus description."""
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            rows = conn.query(
+                "MATCH (c:Course {code: $code}) RETURN c.description AS description",
+                {"code": code},
+            )
+            if not rows or not rows[0].get("description"):
+                return _not_found("neo4j", f"No description found for {code}.")
+            return _found(rows[0]["description"], "neo4j")
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(f"syllabus_description({_prolog_atom(code)}, Description)")
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No description found for {code}.")
+
+    return _found(_text(results[0]["Description"]), "prolog")
+
+
+def get_policy(code, policy_type):
+    """Looks up a course policy (attendance, grading, late-work, ...)."""
+    return _get_policy(code, policy_type)
+
+
+def get_event(code, event):
+    """Looks up one course event (e.g. midterm, final exam) and its date."""
+    event = str(event).lower().strip()
+
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            rows = conn.query(
+                "MATCH (c:Course {code: $code})-[:HAS_EVENT]->(a:Assignment) "
+                "WHERE toLower(a.name) = $event "
+                "RETURN a.name AS name, a.due_date AS due_date",
+                {"code": code, "event": event},
+            )
+            if not rows:
+                return _not_found("neo4j", f"No date found for {event} in {code}.")
+            return _found(f"The {event} for {code} is listed as {rows[0]['due_date']}.", "neo4j")
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(
+        f"syllabus_event({_prolog_atom(code)}, {_prolog_atom(event)}, Date)"
+    )
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No date found for {event} in {code}.")
+
+    return _found(f"The {event} for {code} is listed as {_text(results[0]['Date'])}.", "prolog")
+
+
+def get_course_meetings(code):
+    """Looks up a course's meeting days and times."""
+    conn = _get_neo4j()
+    if conn is not None:
+        try:
+            from graph.queries import find_course_schedule
+
+            rows = find_course_schedule(conn, code)
+            if not rows:
+                return _not_found("neo4j", f"No meeting time found for {code}.")
+            row = rows[0]
+            return _found(
+                f"{code} meets {row.get('days', '')} {row.get('start', '')} - {row.get('end', '')}.",
+                "neo4j",
+            )
+        except Exception as exc:
+            return _not_found("neo4j", f"Neo4j query failed: {exc}")
+
+    results, error = _prolog_query(f"course_meeting({_prolog_atom(code)}, Day, Start, End)")
+    if error:
+        return _not_found("prolog", error)
+    if not results:
+        return _not_found("prolog", f"No meeting time found for {code}.")
+
+    lines = [
+        f"{_text(r['Day']).capitalize()}: {_text(r['Start'])} - {_text(r['End'])}"
+        for r in results
+    ]
+    return _found(f"{code} meets:\n- " + "\n- ".join(lines), "prolog")
+
+
 if __name__ == "__main__":
     import json
 

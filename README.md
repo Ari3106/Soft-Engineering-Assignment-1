@@ -98,7 +98,7 @@ The final-project extension:
 
 # System Architecture
 
-The current terminal/Streamlit chat system works as follows:
+The same source data flows into two knowledge backends, and the chat system answers through both:
 
 ```text
 Class Schedule
@@ -115,27 +115,30 @@ class_schedule.csv          office_hours.csv
         |                          |
         +------------+-------------+
                      |
-                     v
-          build_knowledge_base.py
-                     |
-                     v
-          generated_facts.pl
-                     +
-                 rules.pl
-                     |
-                     v
-                SWI-Prolog
-                     |
-                     v
-                  PySwip
-                     |
-                     v
-             NLP Processing
-        ------------------------
-        RapidFuzz
-        Entity Recognition
-        Intent Recognition
-        Scope Checking
+          +----------+----------+
+          |                     |
+          v                     v
+ build_knowledge_base.py   graph/neo4j_loader.py
+          |                     |
+          v                     v
+   generated_facts.pl        Neo4j graph
+         +
+      rules.pl
+          |
+          v
+   SWI-Prolog / PySwip
+          |
+    +-----+----------------------------+
+    |                                  |
+    v                                  v
+NLP Processing                backend/query_service.py
+------------------------      (tries Neo4j first, falls
+RapidFuzz                      back to Prolog; same
+Entity Recognition             {found, answer, source,
+Intent Recognition              reasoning} response
+Scope Checking                  either way)
+    |                                  |
+    +----------------+-----------------+
                      |
                      v
              ask_questions.py
@@ -147,30 +150,7 @@ class_schedule.csv          office_hours.csv
                          Syllabus GPT
 ```
 
-The same source data also flows into a second, parallel knowledge backend:
-
-```text
-class_schedule.csv, office_hours.csv,
-faculty_info.txt, syllabus_facts.txt
-                     |
-          +----------+----------+
-          |                     |
-          v                     v
- build_knowledge_base.py   graph/neo4j_loader.py
-          |                     |
-          v                     v
-   Prolog facts/rules        Neo4j graph
-          |                     |
-          +----------+----------+
-                     |
-                     v
-       backend/query_service.py
-     (tries Neo4j, falls back to Prolog;
-      same {found, answer, source, reasoning}
-      response either way)
-```
-
-`backend/query_service.py` is a standalone module today -- `ask_questions.py` and `chat_app.py` still talk to Prolog directly, as in the first diagram. Pointing them at `backend/query_service.py` instead is a drop-in change, since it returns everything they need in one dictionary.
+The NLP layer (`nlp_tools.py`) keeps its own direct Prolog connection -- it only uses it to discover which professors and courses exist, so entity recognition stays accurate as the knowledge base grows. Answer retrieval is separate: once `nlp_tools.py` has identified the question's intent, professor, and course, `ask_questions.py` passes that straight to `backend/query_service.py`, which tries Neo4j first and transparently falls back to Prolog. Neither `ask_questions.py` nor `chat_app.py` needs to know which backend actually answered.
 
 ---
 
@@ -1203,9 +1183,27 @@ Dr. Appolo Tankeh	COSC 369	COSC 330
 
 It tries Neo4j first (if `NEO4J_PASSWORD` is set and the server answers) and transparently falls back to Prolog otherwise, so it works out of the box with no Neo4j server at all.
 
-Functions provided: `search_professor`, `get_office_hours`, `get_course_info`, `get_assignments`, `get_grading_policy`, and `run_reasoning_query` (runs the recursive prerequisite derivation described above and reports how the answer was derived in the `reasoning` field).
+`ask_questions.py` (used by both the terminal chat and the Streamlit `chat_app.py`) calls directly into this module -- `nlp_tools.py` identifies the professor, course, and intent behind a question, and `ask_questions.py` passes that straight to the matching function here instead of querying Prolog itself. One function per supported chatbot intent:
 
-Run its self-test:
+| Question | Function |
+| --- | --- |
+| Who teaches a course? | `get_professors_for_course` |
+| What courses does a professor teach? | `get_courses_for_professor` |
+| When are a professor's office hours? | `get_office_hours` |
+| Which office hours are on a given day? | `get_office_hours_on_day` |
+| Where is a professor's office? | `get_professor_office` |
+| What department is a professor in? | `get_professor_department` |
+| What is a professor's email? | `get_professor_email` |
+| What are a course's prerequisites? | `get_prerequisites` |
+| What is a course's description? | `get_description` |
+| What is a course's grading policy? | `get_grading_policy` |
+| What is a course's attendance/late-work/device/academic-integrity policy? | `get_policy` |
+| When is a course event (midterm, final, etc.)? | `get_event` |
+| When does a course meet? | `get_course_meetings` |
+
+A second, more general set of functions (`search_professor`, `get_course_info`, `get_assignments`, and `run_reasoning_query`, which runs the recursive prerequisite derivation described above and reports how the answer was derived in the `reasoning` field) is exercised by the module's own self-test rather than by the chatbot directly.
+
+Run the self-test:
 
 ```bash
 make backend-test
