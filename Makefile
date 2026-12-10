@@ -16,6 +16,18 @@
 #
 # make demo:
 #   Generates the knowledge base and runs automatic demonstration questions.
+#
+# make datalog:
+#   Regenerates reasoning/datalog/professors.dl and courses.dl from the
+#   project's real data, then runs all three Souffle Datalog programs.
+#
+# make graph-load:
+#   Loads the same data into Neo4j (requires NEO4J_PASSWORD to be set and a
+#   reachable Neo4j server -- see README.md).
+#
+# make backend-test:
+#   Runs backend/query_service.py's self-test, exercising every function
+#   Person 1's chatbot calls.
 # ============================================================================
 
 CC := cc
@@ -49,7 +61,12 @@ SYLLABUS_FACTS := $(DATA_DIR)/syllabi/appolo_tankeh_syllabus_facts.txt
 GENERATED_FACTS := $(PROLOG_DIR)/generated_facts.pl
 RULES_FILE := $(PROLOG_DIR)/rules.pl
 
-.PHONY: all run docs knowledge ask demo clean
+REASONING_DIR := reasoning
+DATALOG_DIR := $(REASONING_DIR)/datalog
+DATALOG_OUT := $(DATALOG_DIR)/output
+SOUFFLE := souffle
+
+.PHONY: all run docs knowledge ask demo datalog graph-load backend-test clean
 
 
 # --- build everything --------------------------------------------------------
@@ -119,8 +136,36 @@ demo: knowledge
 docs: run
 
 
+# --- regenerate and run the Souffle Datalog examples -------------------------
+
+datalog: knowledge
+	$(PYTHON) $(DATALOG_DIR)/generate_facts.py
+	mkdir -p $(DATALOG_OUT)
+	$(SOUFFLE) -F $(DATALOG_DIR) -D $(DATALOG_OUT) $(DATALOG_DIR)/professors.dl
+	$(SOUFFLE) -F $(DATALOG_DIR) -D $(DATALOG_OUT) $(DATALOG_DIR)/courses.dl
+	$(SOUFFLE) -F $(DATALOG_DIR) -D $(DATALOG_OUT) $(DATALOG_DIR)/relationships.dl
+	@echo "Datalog results written to $(DATALOG_OUT)/*.csv"
+
+
+# --- load the same data into Neo4j -------------------------------------------
+# Requires NEO4J_PASSWORD to be set and a reachable Neo4j server.
+
+graph-load: run
+	$(PYTHON) -m graph.neo4j_loader \
+		$(OUT_DIR)/class_schedule.csv \
+		$(OUT_DIR)/office_hours.csv \
+		$(FACULTY_FILE) \
+		$(SYLLABUS_FACTS)
+
+
+# --- exercise every backend/query_service.py function ------------------------
+
+backend-test: knowledge
+	$(PYTHON) -m backend.query_service
+
+
 # --- remove generated build/output files ------------------------------------
 
 clean:
-	rm -rf $(BUILD_DIR) $(LIB_DIR) $(BIN_DIR) $(OUT_DIR)
-	rm -f $(GENERATED_FACTS)
+	rm -rf $(BUILD_DIR) $(LIB_DIR) $(BIN_DIR) $(OUT_DIR) $(DATALOG_OUT)
+	rm -f $(GENERATED_FACTS) $(DATALOG_DIR)/professors.dl $(DATALOG_DIR)/courses.dl

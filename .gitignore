@@ -7,4 +7,8 @@ __pycache__/
 *.pyc
 
 prolog/generated_facts.pl
+reasoning/datalog/output/
+reasoning/datalog/professors.dl
+reasoning/datalog/courses.dl
 .DS_Store
+

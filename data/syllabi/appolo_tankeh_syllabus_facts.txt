@@ -8,6 +8,12 @@ COURSE|COSC 369|Software Engineering I
 PREREQUISITE|COSC 369|COSC 214
 PREREQUISITE|COSC 369|COSC 330
 
+# Deeper prerequisite chain, used to demonstrate recursive/transitive
+# reasoning in prolog/rules.pl (indirect_prerequisite/2) and in
+# reasoning/datalog/courses.dl (the same rule in Soufflé Datalog).
+PREREQUISITE|COSC 214|COSC 101
+PREREQUISITE|COSC 330|COSC 101
+
 INSTRUCTOR|Dr. Appolo Tankeh|COSC 369
 
 OFFICE_HOURS|Dr. Appolo Tankeh|TR|10:45 AM|1:00 PM

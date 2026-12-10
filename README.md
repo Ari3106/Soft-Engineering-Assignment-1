@@ -11,7 +11,7 @@ The original program reads class-schedule information and faculty information, g
 
 The project was later extended with Python, SWI-Prolog, and PySwip to create a searchable knowledge base containing faculty, course, office-hour, and syllabus information.
 
-For the final project, the system has been extended again into a GPT-style syllabus assistant.
+For the final project, the system has been extended again into a GPT-style syllabus assistant, and the knowledge-storage layer has been extended with a Neo4j graph database and Soufflé Datalog reasoning, alongside the existing Prolog knowledge base.
 
 The current system allows a user to ask natural-language questions about:
 
@@ -41,14 +41,15 @@ The final-project extension also adds:
 - Protection against unsupported answers
 - A terminal question interface
 - A Streamlit GPT-style chat interface
-
-The existing Prolog knowledge base remains responsible for storing and reasoning over the available syllabus and faculty information.
+- A Neo4j graph database covering the same information
+- Recursive/transitive reasoning in Prolog and in Soufflé Datalog
+- A single backend query module (`backend/query_service.py`) that can answer from either Prolog or Neo4j behind one consistent interface
 
 ---
 
 # Main Project Features
 
-The project currently contains three connected parts.
+The project currently contains four connected parts.
 
 ## 1. C Faculty Scheduler
 
@@ -68,10 +69,20 @@ The Prolog extension:
 
 - Converts generated schedule information into Prolog facts
 - Adds available syllabus information
-- Uses Prolog rules for querying and deductive reasoning
+- Uses Prolog rules for querying and deductive reasoning, including recursive/transitive rules (see "Prolog Knowledge System" below)
 - Allows questions to be asked through Python using PySwip
 
-## 3. Syllabus GPT
+## 3. Neo4j Graph Database and Datalog Reasoning
+
+The knowledge-storage extension:
+
+- Models the same faculty/course/syllabus information as a Neo4j graph (`graph/`)
+- Loads it with idempotent `MERGE` writes, so reloading never creates duplicates
+- Exposes a library of ready-made Cypher queries (`graph/queries.py`)
+- Demonstrates the same kind of recursive/transitive reasoning in Soufflé Datalog (`reasoning/datalog/`)
+- Is reachable through `backend/query_service.py`, a single Python module that returns one consistent response shape regardless of which backend answered
+
+## 4. Syllabus GPT
 
 The final-project extension:
 
@@ -87,7 +98,7 @@ The final-project extension:
 
 # System Architecture
 
-The current system works as follows:
+The current terminal/Streamlit chat system works as follows:
 
 ```text
 Class Schedule
@@ -136,6 +147,31 @@ class_schedule.csv          office_hours.csv
                          Syllabus GPT
 ```
 
+The same source data also flows into a second, parallel knowledge backend:
+
+```text
+class_schedule.csv, office_hours.csv,
+faculty_info.txt, syllabus_facts.txt
+                     |
+          +----------+----------+
+          |                     |
+          v                     v
+ build_knowledge_base.py   graph/neo4j_loader.py
+          |                     |
+          v                     v
+   Prolog facts/rules        Neo4j graph
+          |                     |
+          +----------+----------+
+                     |
+                     v
+       backend/query_service.py
+     (tries Neo4j, falls back to Prolog;
+      same {found, answer, source, reasoning}
+      response either way)
+```
+
+`backend/query_service.py` is a standalone module today -- `ask_questions.py` and `chat_app.py` still talk to Prolog directly, as in the first diagram. Pointing them at `backend/query_service.py` instead is a drop-in change, since it returns everything they need in one dictionary.
+
 ---
 
 # Project Structure
@@ -171,6 +207,22 @@ Soft-Engineering-Assignment-1/
 │   ├── rules.pl
 │   └── generated_facts.pl
 │
+├── graph/
+│   ├── schema.py
+│   ├── neo4j_connection.py
+│   ├── neo4j_loader.py
+│   └── queries.py
+│
+├── reasoning/
+│   └── datalog/
+│       ├── generate_facts.py
+│       ├── professors.dl
+│       ├── courses.dl
+│       └── relationships.dl
+│
+├── backend/
+│   └── query_service.py
+│
 ├── output/
 │   ├── class_schedule.csv
 │   ├── faculty_schedule.xlsx
@@ -198,6 +250,8 @@ The project requires:
 - openpyxl
 - RapidFuzz
 - Streamlit
+- neo4j (Python driver) -- only needed to use the Neo4j backend
+- Soufflé -- only needed to run the Datalog examples
 
 The Python dependencies are listed in:
 
@@ -212,6 +266,7 @@ openpyxl
 pyswip
 rapidfuzz
 streamlit
+neo4j
 ```
 
 Install them with:
@@ -225,6 +280,14 @@ On Windows, the Python launcher can also be used:
 ```bash
 py -m pip install -r requirements.txt
 ```
+
+Soufflé is installed separately (it is a standalone compiler, not a Python package). On macOS with Homebrew:
+
+```bash
+brew install souffle
+```
+
+See the [Soufflé documentation](https://souffle-lang.github.io/install) for other platforms.
 
 ---
 
@@ -322,7 +385,7 @@ These files are used to generate faculty teaching schedules and office hours.
 
 The syllabus information is not directly read by the C scheduler.
 
-Instead, syllabus information is added later by the Python and Prolog knowledge-system extension.
+Instead, syllabus information is added later by the Python/Prolog knowledge-system extension and the Neo4j/Datalog extension, which both read the same four source files: the two CSVs the C scheduler produces, `data/faculty_info.txt`, and `data/syllabi/appolo_tankeh_syllabus_facts.txt`.
 
 ---
 
@@ -348,7 +411,20 @@ The Prolog knowledge-base builder creates:
 prolog/generated_facts.pl
 ```
 
-`generated_facts.pl` is generated automatically and should not normally be edited manually.
+The Datalog fact generator creates:
+
+```text
+reasoning/datalog/professors.dl
+reasoning/datalog/courses.dl
+```
+
+Running the Datalog programs creates:
+
+```text
+reasoning/datalog/output/*.csv
+```
+
+`generated_facts.pl`, `professors.dl`, `courses.dl`, and everything under `reasoning/datalog/output/` are generated automatically and should not normally be edited manually.
 
 ---
 
@@ -453,7 +529,7 @@ The currently stored information includes:
 - Professor email
 - Professor office
 - Office hours
-- Prerequisites
+- Prerequisites (including a two-step chain -- COSC 369 requires COSC 214/COSC 330, which each require COSC 101 -- used to demonstrate transitive reasoning)
 - Course description
 - Attendance policy
 - Late-work policy
@@ -485,7 +561,7 @@ prolog/rules.pl
 
 The facts contain the stored information.
 
-The rules determine how the information can be queried.
+The rules determine how the information can be queried, including rules that derive information which is not stored as a single fact anywhere.
 
 Examples of facts include:
 
@@ -521,19 +597,55 @@ prerequisite(
 ).
 ```
 
-An example rule is:
+Example rules that look a fact up directly:
 
 ```prolog
 teaches_course(Professor, Course) :-
     teaches(Professor, Course).
 ```
 
-Another example is:
-
 ```prolog
 course_prerequisite(Course, Prerequisite) :-
     prerequisite(Course, Prerequisite).
 ```
+
+Example rules that derive something no single fact states:
+
+```prolog
+% Recursive, transitive closure over prerequisite/2 -- true for any
+% prerequisite reachable through a chain of courses, not just a direct one.
+indirect_prerequisite(Course, Prerequisite) :-
+    prerequisite(Course, Prerequisite).
+
+indirect_prerequisite(Course, Prerequisite) :-
+    prerequisite(Course, Middle),
+    indirect_prerequisite(Middle, Prerequisite).
+```
+
+```prolog
+% Two faculty members in the same department -- derived by joining
+% department/2 with itself.
+colleague(ProfessorA, ProfessorB) :-
+    department(ProfessorA, Department),
+    department(ProfessorB, Department),
+    ProfessorA \= ProfessorB.
+```
+
+```prolog
+% Two professors who teach the same course code.
+shares_course(ProfessorA, ProfessorB, Course) :-
+    teaches(ProfessorA, Course),
+    teaches(ProfessorB, Course),
+    ProfessorA \= ProfessorB.
+```
+
+```prolog
+% Whether a professor has office hours on a given day for a given course.
+professor_available_at(Professor, Day, Course) :-
+    office_hour(Professor, Day, _, _, Course).
+```
+
+For example, `indirect_prerequisite('COSC 369', X)` finds `COSC 214`, `COSC 330`, and `COSC 101` -- `COSC 101` is two steps away and is not stored as a direct prerequisite of `COSC 369` anywhere.
 
 ---
 
@@ -934,137 +1046,169 @@ What car does Tankeh drive?
 
 ---
 
-# Person 1 - NLP and User Interface
+# Neo4j Graph Database
 
-Person 1 is responsible for the user-facing portion of the final project.
+`graph/` models the same faculty/course/syllabus information as a graph instead of as Prolog facts.
 
-This includes:
+## Node and relationship model
 
-- Maintaining the existing document/knowledge-base connection
-- RapidFuzz typo matching
-- Professor recognition
-- Course recognition
-- Intent recognition
-- Scope checking
-- Unsupported-information handling
-- Terminal interaction
-- Streamlit GPT-style interface
-
-The Person 1 flow is:
+| Node | Information stored |
+| --- | --- |
+| Professor | name, email, office, required office hours |
+| Course | code, title, days, start/end time, room, description |
+| Syllabus | course code, semester |
+| OfficeHour | day, start time, end time |
+| Assignment | name, due date, course |
+| Department | name |
+| Policy | course, type (attendance/grading/...), text |
 
 ```text
-User Question
-      |
-      v
-Typo / Fuzzy Matching
-      |
-      v
-Entity Recognition
-      |
-      v
-Intent Recognition
-      |
-      v
-Scope Check
-      |
-      v
-Prolog Knowledge Base
-      |
-      v
-Natural-Language Answer
+(Professor)-[:TEACHES]->(Course)
+(Professor)-[:HAS_OFFICE_HOUR]->(OfficeHour)
+(OfficeHour)-[:FOR_COURSE]->(Course)
+(Professor)-[:BELONGS_TO]->(Department)
+(Course)-[:HAS_SYLLABUS]->(Syllabus)
+(Course)-[:HAS_POLICY]->(Policy)
+(Course)-[:HAS_EVENT]->(Assignment)
+(Course)-[:PREREQUISITE]->(Course)
+```
+
+Every node identified by a single property (Professor.name, Course.code, Department.name) has a uniqueness constraint; OfficeHour, Assignment, and Policy are identified by a synthetic composite key built from their fields. This is what makes re-running the loader safe -- it updates existing nodes instead of creating duplicates. The full model and constraints are documented and created in `graph/schema.py`.
+
+## Setting up a Neo4j server
+
+Any of these work:
+
+- **Neo4j Desktop** (GUI, free): create a local database, start it.
+- **Docker**: `docker run -p 7474:7474 -p 7687:7687 -e NEO4J_AUTH=neo4j/<password> neo4j:5`
+- **Neo4j Aura Free** (hosted, no local install): create a free instance and use the `neo4j+s://...` URI it gives you.
+
+Then export credentials (read by `graph/neo4j_connection.py`):
+
+```bash
+export NEO4J_URI=bolt://localhost:7687   # or your Aura URI
+export NEO4J_USER=neo4j
+export NEO4J_PASSWORD=<your password>
+```
+
+## Loading data
+
+```bash
+make graph-load
+```
+
+This runs `graph/neo4j_loader.py`, which reads the same four source files as the Prolog knowledge-base builder (`output/class_schedule.csv`, `output/office_hours.csv`, `data/faculty_info.txt`, `data/syllabi/appolo_tankeh_syllabus_facts.txt`) and writes the graph above with `MERGE` statements.
+
+## Querying
+
+`graph/queries.py` has one function per common question:
+
+| Question | Function |
+| --- | --- |
+| Who teaches COSC 369? | `find_professors_for_course` |
+| What classes does Tankeh teach? | `find_courses_for_professor` |
+| When are office hours? | `find_office_hours` |
+| When does a course meet? | `find_course_schedule` |
+| What assignments/deadlines does a course have? | `find_assignments` |
+| What is a course's grading/attendance/... policy? | `find_policy` |
+| What are a course's prerequisites (direct or indirect)? | `find_prerequisites` |
+
+`find_prerequisites(conn, code, indirect=True)` uses a variable-length Cypher path (`-[:PREREQUISITE*1..]->`) to follow a prerequisite chain of any depth -- Neo4j's own equivalent of the recursive Prolog/Datalog rules described elsewhere in this document.
+
+To try a query directly in Neo4j Browser (`http://localhost:7474` for a local server):
+
+```cypher
+MATCH (p:Professor)-[:TEACHES]->(c:Course) RETURN p, c LIMIT 50
 ```
 
 ---
 
-# Person 2 - Neo4j and Reasoning Extension
+# Datalog / Soufflé Reasoning
 
-The second portion of the final project is designed to extend the backend.
-
-Planned Person 2 work includes:
-
-- Neo4j graph database
-- Graph modeling
-- Cypher queries
-- Python-to-Neo4j integration
-- Graph-based faculty/course relationships
-- Prolog and Datalog reasoning integration
-- Soufflé Datalog examples
-- Machine-learning data/model-management relationships
-
-The planned full architecture is:
+`reasoning/datalog/` demonstrates the same kind of deductive reasoning used in `prolog/rules.pl`, written in Soufflé Datalog instead.
 
 ```text
-                    USER
-                     |
-                     v
-               Syllabus GPT
-                     |
-                     v
-              NLP Processing
-                     |
-                     v
-                Query Router
-               /            \
-              v              v
-           Prolog           Neo4j
-          Reasoning     Knowledge Graph
-               \            /
-                \          /
-                  v      v
-                   Answer
+reasoning/datalog/
+    generate_facts.py    regenerates professors.dl and courses.dl from real project data
+    professors.dl        generated: professor/1 and department/2 facts
+    courses.dl           generated facts + a recursive rule over prerequisite/2
+    relationships.dl     hand-written: #includes the two files above, adds derived relationships
 ```
 
-Neo4j integration is a backend extension and does not require replacing the existing Streamlit frontend.
+`professors.dl` and `courses.dl` are regenerated directly from `output/class_schedule.csv` and `data/faculty_info.txt`, the same way `prolog/generated_facts.pl` is regenerated from the C scheduler's output -- so none of the three reasoning backends (Prolog, Neo4j, Datalog) can drift out of sync with the real data.
+
+`courses.dl` includes the recursive rule:
+
+```prolog
+.decl indirect_prerequisite(course: symbol, prereq: symbol)
+
+indirect_prerequisite(C, P) :- prerequisite(C, P).
+
+indirect_prerequisite(C, P) :-
+    prerequisite(C, M),
+    indirect_prerequisite(M, P).
+```
+
+`relationships.dl` adds two more derived relationships on top (two professors who teach the same course, and two professors in the same department), plus one that combines a base fact with the recursive rule above (which prerequisites a professor's own courses indirectly require).
+
+## Running it
+
+```bash
+make datalog
+```
+
+This regenerates the fact files and runs all three Souffle programs, writing one CSV per output relation to `reasoning/datalog/output/`.
+
+Example output:
+
+```text
+$ cat reasoning/datalog/output/indirect_prerequisite.csv
+COSC 214	COSC 101
+COSC 330	COSC 101
+COSC 369	COSC 101
+COSC 369	COSC 214
+COSC 369	COSC 330
+
+$ cat reasoning/datalog/output/professor_prerequisite_chain.csv
+Dr. Appolo Tankeh	COSC 369	COSC 101
+Dr. Appolo Tankeh	COSC 369	COSC 214
+Dr. Appolo Tankeh	COSC 369	COSC 330
+```
+
+`COSC 369 -> COSC 101` is derived through two hops (`COSC 369 -> COSC 214/COSC 330 -> COSC 101`), the same transitive-closure result produced independently by the Prolog rule above and by Neo4j's variable-length path.
 
 ---
 
-# Future Neo4j Graph Model
+# Backend Query Service
 
-Example nodes may include:
+`backend/query_service.py` is the single Python interface in front of both knowledge backends. Calling code never needs to know whether Prolog or Neo4j answered a question, or whether a connection failed -- every function returns the same dictionary shape:
 
-```text
-Professor
-Course
-Department
-Syllabus
-OfficeHour
-Assignment
-Policy
-Dataset
-Model
-ModelVersion
+```python
+# Found:
+{
+    "found": True,
+    "answer": "Professor Tankeh teaches COSC 369.",
+    "source": "neo4j",   # or "prolog"
+    "reasoning": None,
+}
+
+# Not found:
+{
+    "found": False,
+    "answer": None,
+    "source": "prolog",
+    "reasoning": "No matching information found.",
+}
 ```
 
-Example relationships may include:
+It tries Neo4j first (if `NEO4J_PASSWORD` is set and the server answers) and transparently falls back to Prolog otherwise, so it works out of the box with no Neo4j server at all.
 
-```text
-Professor -[:TEACHES]-> Course
-```
+Functions provided: `search_professor`, `get_office_hours`, `get_course_info`, `get_assignments`, `get_grading_policy`, and `run_reasoning_query` (runs the recursive prerequisite derivation described above and reports how the answer was derived in the `reasoning` field).
 
-```text
-Professor -[:HAS_OFFICE_HOUR]-> OfficeHour
-```
+Run its self-test:
 
-```text
-Course -[:HAS_SYLLABUS]-> Syllabus
-```
-
-```text
-Course -[:HAS_POLICY]-> Policy
-```
-
-```text
-Course -[:PREREQUISITE]-> Course
-```
-
-For machine-learning data and model management:
-
-```text
-Dataset -[:USED_TO_TRAIN]-> Model
-```
-
-```text
-Model -[:HAS_VERSION]-> ModelVersion
+```bash
+make backend-test
 ```
 
 ---
@@ -1115,44 +1259,22 @@ Press:
 
 to request another result.
 
-Exit with:
-
-```prolog
-halt.
-```
-
----
-
-# Makefile Commands
-
-Build the project:
+Regenerate and run the Datalog examples:
 
 ```bash
-make
+make datalog
 ```
 
-Run the scheduler:
+Load the same data into Neo4j (requires `NEO4J_PASSWORD` and a reachable server):
 
 ```bash
-make run
+make graph-load
 ```
 
-Generate the Prolog knowledge base:
+Run the backend query service self-test:
 
 ```bash
-make knowledge
-```
-
-Run the automatic knowledge demo:
-
-```bash
-make demo
-```
-
-Run the interactive question system:
-
-```bash
-make ask
+make backend-test
 ```
 
 Clean generated build/output files:
@@ -1179,8 +1301,14 @@ make demo PYTHON=py
 make ask PYTHON=py
 ```
 
----
+Commands underneath Makefile targets must begin with a tab character, not spaces.
 
-# Important Makefile Rule
+Most editors convert tabs to spaces automatically, which breaks the Makefile.
 
-Commands underneath Makefile targets must begin with a
+If Make reports an error such as:
+
+```text
+*** missing separator.  Stop.
+```
+
+the usual cause is a target's command line being indented with spaces instead of a tab.
